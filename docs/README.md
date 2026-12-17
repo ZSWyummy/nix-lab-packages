@@ -1,0 +1,275 @@
+# 包详细说明
+
+本文件按包说明打包内容、安装后的文件和常见用法；项目定位与许可证提示见根目录 [README](../README.md)。
+一站式配置模块 `programs.yuhao-rime` 见 [yuhao-rime.md](yuhao-rime.md)。
+
+## Rime 输入法包
+
+五个包均基于上游 [forfudan/yuhao-ime-release](https://github.com/forfudan/yuhao-ime-release)
+`v3.13.0` 的 release zip，共用 `pkgs/rime-yuhao/mk-scheme.nix`。
+
+| 包名 | 方案 | 包含的 schema | 上游 release asset |
+| --- | --- | --- | --- |
+| `rime-yuhao-guanghua` | 光华（yulight） | `yulight_sc`、`yulight_tc`、`yulight_tw` | `guanghua_v3.13.0.zip` |
+| `rime-yuhao-xingchen` | 星陈（yustar） | `yustar`、`yustar_sc`、`yustar_tw` | `xingchen_v3.13.0.zip` |
+| `rime-yuhao-qingyun` | 卿云（yujoy） | `yujoy`、`yujoy_sc`、`yujoy_tw`、`yujoy_fluency`、`yujoy_full` | `qingyun_v3.13.0.zip` |
+| `rime-yuhao-riyue` | 日月（yuming） | `yuming`、`yuming_tw`、`yuming_essence` | `riyue_v3.13.0.zip` |
+| `rime-yuhao-lingming` | 灵明（yuling） | `yuling`、`yuling_fluency`、`yuling_essence`、`yuling_pop`、`yuling_extreme` | `lingming_v3.13.0.zip` |
+
+### 打包处理
+
+- 从上游 release 下载 zip 并校验固定 hash；
+- 将 zip 中 `schema/` 下的 Rime 数据安装到 `$out/share/rime-data/`，并移除其中的
+  `default.custom.yaml`；
+- 将 `custom/`、`fonts/`、`mabiao/`、`themes/`、`trime/`、`default.custom.yaml`、
+  `readme.txt` 等附加内容安装到 `$out/share/yuhao-ime/<方案>/`；
+- 支持 `customConfig` 参数，在打包时生成 `$out/share/rime-data/<schema>.custom.yaml`；
+- `passthru.yuhaoRime` 暴露 `{ name, order, schemas }`；
+- 提供 `updateScript` 用于更新版本和 hash。
+
+### 安装后的目录
+
+- `$out/share/rime-data/`：Rime 数据，包括 schema、词库、`lua/`、`yuhao/` 等。
+  Rime 直接在这一层查找方案，因此不保留上游的 `schema/` 目录。
+- `$out/share/yuhao-ime/<方案>/`：上游示例配置和其他附加内容。
+
+上游的 `default.custom.yaml` 是用户级配置，没有放进共享的 `share/rime-data/`，
+避免同时安装多个方案时互相覆盖。需要时可以从
+`$out/share/yuhao-ime/<方案>/default.custom.yaml` 复制到自己的 Rime 用户目录。
+
+### 使用
+
+本地构建：
+
+```sh
+nix build .#rime-yuhao-guanghua
+nix build .#rime-yuhao-xingchen
+nix build .#rime-yuhao-qingyun
+nix build .#rime-yuhao-riyue
+nix build .#rime-yuhao-lingming
+```
+
+作为 flake input 引入（NixOS 示例）：
+
+```nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    nix-lab-packages.url = "github:ZSWyummy/nix-lab-packages";
+    nix-lab-packages.inputs.nixpkgs.follows = "nixpkgs";
+  };
+}
+```
+
+在 NixOS 模块中使用 overlay（假设 outputs 已传入 `nix-lab-packages`）：
+
+```nix
+nixpkgs.config.allowUnfreePackages = [
+  "rime-yuhao-guanghua"
+  "rime-yuhao-lingming"
+  "rime-yuhao-qingyun"
+  "rime-yuhao-riyue"
+  "rime-yuhao-xingchen"
+];
+nixpkgs.overlays = [ nix-lab-packages.overlays.rime-yuhao ];
+environment.systemPackages = [ pkgs.rime-yuhao-guanghua ];
+```
+
+也可以不经过 overlay，直接使用 flake 的 `packages` 输出；这种方式不需要额外设置
+`allowUnfree`：
+
+```nix
+environment.systemPackages = [
+  nix-lab-packages.packages.${pkgs.stdenv.hostPlatform.system}.rime-yuhao-guanghua
+];
+```
+
+直接构建远程仓库：
+
+```sh
+nix build github:ZSWyummy/nix-lab-packages#rime-yuhao-guanghua
+```
+
+### 自定义配置（`customConfig`）
+
+`customConfig` 是一个 attrset，键为 schema_id，值为 Rime 的 `patch` 内容（也可以是
+完整的 custom YAML 文本）。写错 schema_id 会在求值时报错。
+
+```nix
+let
+  rime-yuhao-guanghua =
+    inputs.nix-lab-packages.packages.${system}.rime-yuhao-guanghua.override {
+      customConfig = {
+        yulight_sc = {
+          "menu/page_size" = 9;
+          "switches/@0/reset" = 2;
+        };
+      };
+    };
+in
+# ...
+```
+
+每个包附带上游示例配置的完整模板，存放在
+`pkgs/rime-yuhao-<方案>/custom-config.nix`，并通过 `passthru.customConfigFile`
+暴露：
+
+| 包 | 模板文件 | 包含的 schema |
+| --- | --- | --- |
+| `rime-yuhao-riyue` | `pkgs/rime-yuhao-riyue/custom-config.nix` | `yuming`、`yuming_tw` |
+| `rime-yuhao-lingming` | `pkgs/rime-yuhao-lingming/custom-config.nix` | `yuling` |
+| `rime-yuhao-qingyun` | `pkgs/rime-yuhao-qingyun/custom-config.nix` | `yujoy`、`yujoy_sc`、`yujoy_tw`、`yujoy_fluency` |
+| `rime-yuhao-xingchen` | `pkgs/rime-yuhao-xingchen/custom-config.nix` | `yustar`、`yustar_sc`、`yustar_tw` |
+| `rime-yuhao-guanghua` | `pkgs/rime-yuhao-guanghua/custom-config.nix` | `yulight_sc`、`yulight_tw` |
+
+```nix
+let
+  pkg = inputs.nix-lab-packages.packages.${system}.rime-yuhao-riyue;
+in
+pkg.override {
+  customConfig = import pkg.customConfigFile;
+}
+```
+
+模板只包含上游自带 `custom/` 示例的 schema；未列出的 schema 使用 schema 自身的默认值。
+
+也可以把配置写到 Rime 用户目录（适合 Home Manager），用 `lib.toRimeCustomYaml`
+生成对应的 custom YAML：
+
+```nix
+xdg.dataFile."fcitx5/rime/yulight_sc.custom.yaml".text =
+  inputs.nix-lab-packages.lib.toRimeCustomYaml {
+    "menu/page_size" = 9;
+    "switches/@0/reset" = 2;
+  };
+
+xdg.dataFile."fcitx5/rime/default.custom.yaml".text =
+  inputs.nix-lab-packages.lib.toRimeCustomYaml {
+    schema_list = [
+      { schema = "yulight_sc"; }
+      { schema = "yulight_tw"; }
+    ];
+  };
+```
+
+使用 ibus 时，把 `xdg.dataFile` 换成 `xdg.configFile`，路径改为 `"ibus/rime"`。
+
+### 在 NixOS 上配合 fcitx5-rime 使用
+
+```nix
+i18n.inputMethod = {
+  enable = true;
+  type = "fcitx5";
+  fcitx5.addons = [
+    (pkgs.fcitx5-rime.override {
+      rimeDataPkgs = with pkgs; [
+        rime-data          # 提供 symbols.yaml、default.yaml 等共用文件
+        rime-yuhao-guanghua
+      ];
+    })
+  ];
+};
+```
+
+在 Rime 用户目录（fcitx5 一般是 `~/.local/share/fcitx5/rime`）的 `default.custom.yaml`
+中启用方案：
+
+```yaml
+patch:
+  schema_list:
+    - schema: yulight_sc
+    - schema: yulight_tw
+```
+
+Home Manager 中可以直接写：
+
+```nix
+xdg.dataFile."fcitx5/rime/default.custom.yaml".text = ''
+  patch:
+    schema_list:
+      - schema: yulight_sc
+      - schema: yulight_tw
+'';
+```
+
+## fcitx5 主题（`fcitx5-mellow-themes`）
+
+上游：[sanweiya/fcitx5-mellow-themes](https://github.com/sanweiya/fcitx5-mellow-themes)。
+
+### 打包处理
+
+- 从上游固定 commit 获取源码，把主题安装到 `$out/share/fcitx5/themes/`；
+- 默认安装 1x 的普通版和紧凑版，共 20 个主题目录；
+- 支持 `scale` 参数：
+  - `"1x"`：默认，只装 1x；
+  - `"2x"`：只装 2x，目录名沿用上游名字；
+  - `"all"`：同时装 1x/2x，2x 目录加上 `-2x` 后缀（暗色为 `*-2x-dark`），共 40 个；
+- 使用 `jdupes` 对重复素材做去重；
+- `passthru.themeNames` / `passthru.themeDirs` 暴露主题名列表；
+- 提供 `updateScript`。
+
+可用颜色系列：`youlan`、`graphite`、`sakura`、`vermilion`、`wechat`；每个系列有
+普通版、紧凑版和对应的 `-dark` 版本。
+
+### 使用
+
+```sh
+nix build .#fcitx5-mellow-themes
+```
+
+把它加入 `environment.systemPackages`（NixOS）或 `home.packages`（Home Manager）
+后重启 fcitx5，在 `fcitx5-configtool` 的「附加组件 → 经典用户界面 → 主题」中选择。
+也可以用配置键指定，主题 ID 就是主题目录名：
+
+```nix
+i18n.inputMethod.fcitx5.settings.addons.classicui.globalSection.Theme =
+  "mellow-graphite";
+```
+
+需要同时安装 1x/2x：
+
+```nix
+let
+  mellow = inputs.nix-lab-packages.packages.${system}.fcitx5-mellow-themes.override {
+    scale = "all";
+  };
+in
+# mellow.themeNames 是不含 -dark 的基础名列表
+# mellow.themeDirs 是实际安装的全部主题目录名（含 -dark）
+```
+
+感谢上游作者 [sanweiya](https://github.com/sanweiya) 开源这套主题；本包仅按
+BSD-2-Clause 许可证打包，与作者没有官方关联。
+
+## GenOffice（`genoffice`）
+
+上游：[genspark-ai/genoffice](https://github.com/genspark-ai/genoffice)。
+
+### 打包处理
+
+- 下载官方 x86_64 deb，使用 `dpkg-deb` 解包；
+- 用 `autoPatchelfHook` 和 `makeWrapper` 处理动态库依赖；
+- 安装可执行文件、桌面文件、图标和许可证文件；
+- 仅支持 `x86_64-linux`。
+
+### 使用
+
+```sh
+nix build .#genoffice
+```
+
+通过 overlay 使用：
+
+```nix
+nixpkgs.overlays = [ nix-lab-packages.overlays.genoffice ];
+environment.systemPackages = [ pkgs.genoffice ];
+```
+
+升级时修改 `pkgs/genoffice/default.nix` 中的 `version` 和 `hash`。
+
+### 许可证
+
+上游主体使用 Apache-2.0。本包不会提交 deb 本体，构建时从上游 release 下载；
+仓库中的 `LICENSE` / `NOTICE` 以及 deb 内的第三方许可声明会安装到
+`$out/share/licenses/genoffice/`。公开分发构建产物时请保留这些文件，并自行核对
+deb 内第三方组件的许可证。本项目与 Genspark 没有官方关联。
